@@ -2,7 +2,8 @@
 
 // A thin helper over the GeoNodus C API for building demo scenes in code. Every call is a plain gn* call: nodes are
 // created with gnCreateNode, connected with gnConnectNodeInput, parameters are found by name in gnGetParameters and
-// written with gnSetParm*Values / gnSetParmStringValue / gnSetParmExpression, the Display flag is gnSetNodeDisplay.
+// written with gnSetParm*Values / gnSetParmStringValue / gnSetParmExpression / gnSetAnimCurveEx (keys), the Display
+// flag is gnSetNodeDisplay.
 // The helper only saves the boilerplate of looking parameters up by name; read it as an example of how to drive the
 // API. Errors (an unknown parameter, a failed call) do not stop the build: they are collected and returned by
 // SceneBuilder::errors().
@@ -111,6 +112,70 @@ struct SpareParm
     std::vector<const char*> tokens, labels;
 };
 
+// A key of an animation curve for Node::keys (GN_KeyframeEx filled step by step). Time in seconds; value, slope and
+// accel are the outgoing side of the key, in* untie the incoming side; autoSlope marks slopes computed from the
+// neighbours (they are passed as computed, the library recomputes them only when a neighbouring key changes later);
+// fn — the function of the segment to the next key (bezier() by default):
+//   node.keys("t", 0, {Key(0, 0).slope(2).accel(0.3).autoSlope(), Key(1, 3).fn(GN_KEYFRAME_LINEAR), Key(2, 1)})
+struct Key
+{
+    Key(double time, double value)
+        : k(gnKeyframeEx_Create())
+    {
+        k.time = time;
+        k.value = k.inValue = value;
+        k.slope = k.inSlope = 0.0;
+        k.accel = k.inAccel = 0.0;
+        k.valueTied = k.slopeTied = k.accelTied = true;
+        k.slopeAuto = false;
+        k.function = GN_KEYFRAME_BEZIER;
+        k.functionParm = 1.0;
+    }
+    Key& slope(double s)
+    {
+        k.slope = s;
+        return *this;
+    }
+    Key& accel(double a)
+    {
+        k.accel = a;
+        return *this;
+    }
+    // The incoming side, untied from the outgoing one
+    Key& inValue(double v)
+    {
+        k.inValue = v;
+        k.valueTied = false;
+        return *this;
+    }
+    Key& inSlope(double s)
+    {
+        k.inSlope = s;
+        k.slopeTied = false;
+        return *this;
+    }
+    Key& inAccel(double a)
+    {
+        k.inAccel = a;
+        k.accelTied = false;
+        return *this;
+    }
+    Key& autoSlope(bool on = true)
+    {
+        k.slopeAuto = on;
+        return *this;
+    }
+    // GN_KEYFRAME_LINEAR, GN_KEYFRAME_EASEP with its parameter, ...
+    Key& fn(GN_KeyframeFunction function, double parm = 1.0)
+    {
+        k.function = function;
+        k.functionParm = parm;
+        return *this;
+    }
+
+    GN_KeyframeEx k;
+};
+
 // A node of the scene being built. Setters return *this, so a node is configured in one expression:
 //   b.sop(geo, "sphere", "ball").set("type", "polymesh").set("rows", 24).expr("rad", 0, "1 + 0.2 * sin($T * 3)");
 class Node
@@ -148,6 +213,10 @@ public:
     Node& expr(const char* parm, const char* expression) { return expr(parm, 0, expression); }
     // Expressions on several components at once; nullptr skips a component
     Node& expr(const char* parm, std::initializer_list<const char*> expressions);
+
+    // Keyframes on a parameter component (gnSetAnimCurveEx: the whole curve is replaced with the keys as given)
+    Node& keys(const char* parm, int component, std::initializer_list<Key> keys);
+    Node& keys(const char* parm, std::initializer_list<Key> list) { return keys(parm, 0, list); }
 
     // Presses a button parameter (gnSetParmIntValues on a GN_PARMTYPE_BUTTON)
     Node& press(const char* parm);
@@ -249,6 +318,7 @@ private:
         GN_AttributeTypeInfo typeInfo, GN_StorageType storage, int valueCount);
     void beginPart(GN_NodeId node, const GN_PartInfo& part);
     void setExpression(GN_NodeId node, const char* parm, int component, const char* expression);
+    void setKeys(GN_NodeId node, const char* parm, int component, const std::vector<GN_KeyframeEx>& keys);
     void error(GN_NodeId node, const std::string& text);
 
     GN_SessionId m_session;

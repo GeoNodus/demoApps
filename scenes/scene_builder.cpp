@@ -126,6 +126,18 @@ Node& Node::expr(const char* parm, std::initializer_list<const char*> expression
     return *this;
 }
 
+Node& Node::keys(const char* parm, int component, std::initializer_list<Key> keys)
+{
+    if (valid()) {
+        std::vector<GN_KeyframeEx> list;
+        list.reserve(keys.size());
+        for (const Key& k : keys)
+            list.push_back(k.k);
+        m_b->setKeys(m_id, parm, component, list);
+    }
+    return *this;
+}
+
 Node& Node::press(const char* parm)
 {
     const double one = 1;
@@ -576,6 +588,19 @@ void SceneBuilder::setExpression(GN_NodeId node, const char* parm, int component
     if (r != GN_RESULT_SUCCESS)
         error(node, std::string("expression on '") + parm + "[" + std::to_string(component) + "]' = " + expression
                         + " — " + resultName(r));
+}
+
+void SceneBuilder::setKeys(GN_NodeId node, const char* parm, int component, const std::vector<GN_KeyframeEx>& keys)
+{
+    const Parm p = findParm(node, parm);
+    if (!p.found) {
+        error(node, std::string("no parameter '") + parm + "'");
+        return;
+    }
+    const GN_Result r =
+        gnSetAnimCurveEx(m_session, node, p.info.id, component, keys.data(), static_cast<int>(keys.size()));
+    if (r != GN_RESULT_SUCCESS)
+        error(node, std::string("keys on '") + parm + "[" + std::to_string(component) + "]' — " + resultName(r));
 }
 
 bool SceneBuilder::check(GN_Result result, GN_NodeId node, const char* call)

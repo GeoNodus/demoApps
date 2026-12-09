@@ -1,7 +1,8 @@
 // A thin helper over the GeoNodus C API for building scenes in Swift — the Swift counterpart of the SceneBuilder of the
 // C++ demo scenes (../../../scenes/scene_builder.h), with the same calls. Every call is a plain gn* call: nodes are
 // created with gnCreateNode, connected with gnConnectNodeInput, parameters are found by name in gnGetParameters and
-// written with gnSetParm*Values / gnSetParmStringValue / gnSetParmExpression, the Display flag is gnSetNodeDisplay.
+// written with gnSetParm*Values / gnSetParmStringValue / gnSetParmExpression / gnSetAnimCurveEx (keys), the Display
+// flag is gnSetNodeDisplay.
 // Errors (an unknown parameter, a failed call) do not stop the build: they are collected in SceneBuilder.errors.
 //
 //   let geo = b.object("shapes")
@@ -56,6 +57,46 @@ struct SpareParm {
     func hideWhen(_ c: String) -> SpareParm { var p = self; p.hideCondition = c; return p }
 }
 
+// A key of an animation curve for SceneNode.keys (GN_KeyframeEx filled step by step). Time in seconds; value, slope and
+// accel are the outgoing side of the key, in* untie the incoming side; autoSlope marks slopes computed from the
+// neighbours (they are passed as computed); fn — the function of the segment to the next key (bezier() by default):
+//   node.keys("t", 0, [Key(0, 0).slope(2).accel(0.3).autoSlope(), Key(1, 3).fn(GN_KEYFRAME_LINEAR), Key(2, 1)])
+struct Key {
+    var k: GN_KeyframeEx
+
+    init(_ time: Double, _ value: Double) {
+        k = gnKeyframeEx_Create()
+        k.time = time
+        k.value = value
+        k.inValue = value
+        k.slope = 0
+        k.inSlope = 0
+        k.accel = 0
+        k.inAccel = 0
+        k.valueTied = 1
+        k.slopeTied = 1
+        k.accelTied = 1
+        k.slopeAuto = 0
+        k.function = GN_KEYFRAME_BEZIER
+        k.functionParm = 1
+    }
+
+    func slope(_ s: Double) -> Key { var c = self; c.k.slope = s; return c }
+    func accel(_ a: Double) -> Key { var c = self; c.k.accel = a; return c }
+    // The incoming side, untied from the outgoing one
+    func inValue(_ v: Double) -> Key { var c = self; c.k.inValue = v; c.k.valueTied = 0; return c }
+    func inSlope(_ s: Double) -> Key { var c = self; c.k.inSlope = s; c.k.slopeTied = 0; return c }
+    func inAccel(_ a: Double) -> Key { var c = self; c.k.inAccel = a; c.k.accelTied = 0; return c }
+    func autoSlope(_ on: Bool = true) -> Key { var c = self; c.k.slopeAuto = on ? 1 : 0; return c }
+    // GN_KEYFRAME_LINEAR, GN_KEYFRAME_EASEP with its parameter, ...
+    func fn(_ function: GN_KeyframeFunction, _ parm: Double = 1) -> Key {
+        var c = self
+        c.k.function = function
+        c.k.functionParm = parm
+        return c
+    }
+}
+
 // A node of the scene being built. Setters return the node, so a node is configured in one expression
 struct SceneNode {
     unowned let builder: SceneBuilder
@@ -104,6 +145,14 @@ struct SceneNode {
         }
         return self
     }
+
+    // Keyframes on a parameter component (gnSetAnimCurveEx: the whole curve is replaced with the keys as given)
+    @discardableResult func keys(_ parm: String, _ component: Int, _ keys: [Key]) -> SceneNode {
+        if valid { builder.setKeys(id, parm, component, keys.map { $0.k }) }
+        return self
+    }
+
+    @discardableResult func keys(_ parm: String, _ keys: [Key]) -> SceneNode { self.keys(parm, 0, keys) }
 
     // Connects input `input` of this node to output `output` of `from`
     @discardableResult func input(_ input: Int, _ from: SceneNode, _ output: Int = 0) -> SceneNode {
@@ -448,6 +497,12 @@ final class SceneBuilder {
         guard let p = findParm(node, parm) else { return }
         check(gnSetParmExpression(session, node, expression, p.id, Int32(component)), node,
               "expression on '\(parm)[\(component)]' = \(expression)")
+    }
+
+    fileprivate func setKeys(_ node: GN_NodeId, _ parm: String, _ component: Int, _ keys: [GN_KeyframeEx]) {
+        guard let p = findParm(node, parm) else { return }
+        check(gnSetAnimCurveEx(session, node, p.id, Int32(component), keys, Int32(keys.count)), node,
+              "keys on '\(parm)[\(component)]'")
     }
 
     fileprivate func addSpareParm(_ node: GN_NodeId, _ parm: SpareParm) {

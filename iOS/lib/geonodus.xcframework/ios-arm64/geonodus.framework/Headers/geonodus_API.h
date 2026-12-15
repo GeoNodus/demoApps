@@ -580,6 +580,80 @@ struct GN_API GN_Transform
 };
 GN_C_STRUCT_TYPEDEF(GN_Transform)
 
+// HAPI_TransformComponent: a transform component of an object for gnSetTransformAnimCurve
+enum GN_TransformComponent {
+    GN_TRANSFORM_TX = 0,
+    GN_TRANSFORM_TY,
+    GN_TRANSFORM_TZ,
+    GN_TRANSFORM_RX,
+    GN_TRANSFORM_RY,
+    GN_TRANSFORM_RZ,
+    GN_TRANSFORM_QX,
+    GN_TRANSFORM_QY,
+    GN_TRANSFORM_QZ,
+    GN_TRANSFORM_QW,
+    GN_TRANSFORM_SX,
+    GN_TRANSFORM_SY,
+    GN_TRANSFORM_SZ
+};
+GN_C_ENUM_TYPEDEF(GN_TransformComponent)
+
+// HAPI_Keyframe: a key of an animation curve (gnSetAnimCurve). time — in seconds; inTangent / outTangent — slopes.
+// As in HAPI, the keys get bezier() with zero acceleration, so between two keys the value is linear.
+struct GN_API GN_Keyframe
+{
+    float time;
+    float value;
+    float inTangent;
+    float outTangent;
+};
+GN_C_STRUCT_TYPEDEF(GN_Keyframe)
+
+// Not in HAPI: the function of the segment from a key to the next one (Houdini: the key's expression).
+enum GN_KeyframeFunction {
+    GN_KEYFRAME_BEZIER = 0, // bezier(): slopes and accelerations (handle lengths)
+    GN_KEYFRAME_LINEAR,     // linear()
+    GN_KEYFRAME_CONSTANT,   // constant(): the value of the key until the next one
+    GN_KEYFRAME_EASE,       // ease()
+    GN_KEYFRAME_EASEIN,     // easein()
+    GN_KEYFRAME_EASEOUT,    // easeout()
+    GN_KEYFRAME_EASEP,      // easep(functionParm)
+    GN_KEYFRAME_EASEINP,    // easeinp(functionParm)
+    GN_KEYFRAME_EASEOUTP,   // easeoutp(functionParm)
+    GN_KEYFRAME_CUBIC,      // cubic(): slopes, no accelerations
+    GN_KEYFRAME_QUINTIC,    // quintic(): slopes and accelerations
+    GN_KEYFRAME_SPLINE,     // spline(): an interpolating spline through the values of the keys
+    GN_KEYFRAME_QLINEAR,    // qlinear(): quaternion interpolation of a 3-component rotation (rOrd of the node)
+    GN_KEYFRAME_MAX
+};
+GN_C_ENUM_TYPEDEF(GN_KeyframeFunction)
+
+// Not in HAPI: a full key (HDK: CH_Key, hou.Keyframe). value / slope / accel — the right (outgoing) side of the key,
+// in* — the left (incoming) side; a tied side ignores in* (set to the outgoing one). accel — the length of the bezier
+// handle in the (time, value) plane. slopeAuto — slopes and accelerations are computed from the neighbouring keys
+// whenever a key next to it is added, changed or removed (Houdini: auto slopes). function — the segment from this key
+// to the next one. Before the first key and after the last one the value of that key holds.
+// gnKeyframeEx_Create gives a bezier() key with auto slopes and all sides tied.
+struct GN_API GN_KeyframeEx
+{
+    double time;
+    double value;
+    double inValue;
+    double slope;
+    double inSlope;
+    double accel;
+    double inAccel;
+
+    GN_Bool valueTied;
+    GN_Bool slopeTied;
+    GN_Bool accelTied;
+    GN_Bool slopeAuto;
+
+    GN_KeyframeFunction function;
+    double functionParm;
+};
+GN_C_STRUCT_TYPEDEF(GN_KeyframeEx)
+
 enum GN_CurveType {
     GN_CURVETYPE_INVALID = -1,
     GN_CURVETYPE_LINEAR,

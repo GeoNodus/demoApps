@@ -3,6 +3,9 @@
 
 #include "geonodus_API.h"
 
+// Not in HAPI: library version — major, minor and build number. Needs no session. Any pointer may be nullptr
+GN_DECL gnGetVersion(unsigned int* major_ver, unsigned int* minor_ver, unsigned int* build_number);
+
 GN_DECL gnCreateSession(GN_SessionId* sessionID);
 GN_DECL gnCloseSession(GN_SessionId sessionID);
 
@@ -200,6 +203,61 @@ GN_DECL gnSetParmExpression(const GN_SessionId, GN_NodeId node, const char* valu
 
 GN_DECL gnGetParmChoiceLists(const GN_SessionId, GN_NodeId node, GN_ParmChoiceInfo* parm_choices_array, int start,
     int length);
+
+// --- Animation: keyframes (HAPI_SetAnimCurve / HAPI_SetTransformAnimCurve; the rest is not in HAPI — HDK: CH_Key,
+// hou.Parm.setKeyframe / keyframes / deleteKeyframeAtFrame) -----------------------------------------------------------
+// A component of a numeric parameter (int, float, toggle, menu; not a string, a multiparm count or a button) can be
+// animated. parm_index — the component. A keyed component is time dependent: gnSetTime dirties it. An int component
+// rounds the value of its keys (floor(v + 0.5), as in Houdini). gnSetParmIntValues / gnSetParmFloatValues on a keyed
+// component set a key at the current time (as hou.Parm.set): the key there gets the value, without a key a new
+// bezier() key with auto slopes is added; the current value is no change. gnSetParmExpression replaces the keys with
+// the expression; gnRemoveParmExpression removes keys too (Delete Channel: the current value stays); a keyed
+// component has no expression (gnParmHasExpression gives false). The keys are saved in graphs and assets.
+
+// HAPI_SetAnimCurve: merges the keys into the curve of the component (as HAPI does: existing keys stay, a key at the
+// same time is replaced; keyframe_count 0 changes nothing). The keys get bezier() with zero acceleration and the
+// given slopes.
+GN_DECL gnSetAnimCurve(const GN_SessionId, GN_NodeId node, GN_ParmId parm_id, int parm_index,
+    const GN_Keyframe* curve_keyframes_array, int keyframe_count);
+
+// HAPI_SetTransformAnimCurve: gnSetAnimCurve on the t / r / s component of an object; rotations get qlinear() (as
+// HAPI does). GN_TRANSFORM_QX..QW — GN_RESULT_INVALID_ARGUMENT (an object has no quaternion parameters).
+GN_DECL gnSetTransformAnimCurve(const GN_SessionId, GN_NodeId node, GN_TransformComponent trans_comp,
+    const GN_Keyframe* curve_keyframes_array, int keyframe_count);
+
+GN_DECL_RETURN(GN_KeyframeEx) gnKeyframeEx_Create();
+
+// The number of keys of the component (0 — not animated, an expression is not keys)
+GN_DECL gnGetAnimCurveKeyCount(const GN_SessionId, GN_NodeId node, GN_ParmId parm_id, int parm_index,
+    int* key_count);
+
+// The keys of the component in time order, from start (as stored: auto slopes are already computed)
+GN_DECL gnGetAnimCurve(const GN_SessionId, GN_NodeId node, GN_ParmId parm_id, int parm_index,
+    GN_KeyframeEx* keyframes_array, int start, int length);
+
+// Values of the component at the given times (seconds) without changing the session time: keys are evaluated
+// exactly, an expression at the current time, a static value as is (for drawing curves, e.g. an animation editor)
+GN_DECL gnGetAnimCurveValues(const GN_SessionId, GN_NodeId node, GN_ParmId parm_id, int parm_index,
+    const double* times_array, double* values_array, int count);
+
+// Replaces the whole curve of the component (an expression too) with the keys as given: sorted by time, of keys at
+// one time the last one stays, auto slopes are not recomputed. keyframe_count 0 removes the animation, the current
+// value stays.
+GN_DECL gnSetAnimCurveEx(const GN_SessionId, GN_NodeId node, GN_ParmId parm_id, int parm_index,
+    const GN_KeyframeEx* keyframes_array, int keyframe_count);
+
+// Adds a key or replaces the key at the same time (hou.Parm.setKeyframe); auto slopes of the key and its neighbours
+// are recomputed.
+GN_DECL gnSetKeyframe(const GN_SessionId, GN_NodeId node, GN_ParmId parm_id, int parm_index,
+    const GN_KeyframeEx* keyframe);
+
+// Alt+click on a parameter in Houdini: a bezier() key with auto slopes at time with the value of the component at
+// that time; an existing key at that time stays as it is. parm_index -1 — every component of the parameter.
+GN_DECL gnAddKeyframe(const GN_SessionId, GN_NodeId node, GN_ParmId parm_id, int parm_index, double time);
+
+// Removes the key at time (within 1e-6 s); removing the last key removes the animation, the value stays.
+// GN_RESULT_INVALID_ARGUMENT — no key there.
+GN_DECL gnRemoveKeyframe(const GN_SessionId, GN_NodeId node, GN_ParmId parm_id, int parm_index, double time);
 
 // Parameter tags (HAPI_GetParmTagName / HAPI_GetParmTagValue / HAPI_ParmHasTag), GN_ParmInfo::tagCount of them. A
 // code string has editor = "1", editorlang = "VEX", editorlines = "8-30" (Attribute Wrangle: snippet), as in Houdini.

@@ -360,6 +360,71 @@ struct GN_API GN_CookOptions
 };
 GN_C_STRUCT_TYPEDEF(GN_CookOptions)
 
+// Not in HAPI: the level of a session console message (see gnGetConsoleMessages).
+enum GN_ConsoleMessageType {
+    GN_CONSOLE_MESSAGE, // printf / print output of VEX
+    GN_CONSOLE_WARNING, // a warning of a node cook
+    GN_CONSOLE_ERROR,   // an error of a node cook
+    GN_CONSOLE_MAX
+};
+GN_C_ENUM_TYPEDEF(GN_ConsoleMessageType)
+
+// Not in HAPI: a session console message. id grows over the life of the session (from 1, never reused); a gap in the
+// ids means older messages were evicted (the console keeps a bounded number of messages) or cleared.
+struct GN_API GN_ConsoleMessage
+{
+    int id;
+    GN_ConsoleMessageType type;
+    GN_NodeId nodeId; // the node that produced the message, -1 — none
+    double time;      // session time (seconds) of the cook that produced the message
+    int textLength;   // buffer length for gnGetConsoleMessageText(), including the terminating null
+};
+GN_C_STRUCT_TYPEDEF(GN_ConsoleMessage)
+
+// Images (HAPI_ImageDataFormat / HAPI_ImagePacking / HAPI_ImageInfo): maps baked by gnRenderTextureToImage
+enum GN_ImageDataFormat {
+    GN_IMAGE_DATA_UNKNOWN = -1,
+    GN_IMAGE_DATA_INT8,
+    GN_IMAGE_DATA_INT16,
+    GN_IMAGE_DATA_INT32,
+    GN_IMAGE_DATA_FLOAT16,
+    GN_IMAGE_DATA_FLOAT32,
+    GN_IMAGE_DATA_MAX,
+    GN_IMAGE_DATA_DEFAULT = GN_IMAGE_DATA_INT8
+};
+GN_C_ENUM_TYPEDEF(GN_ImageDataFormat)
+
+enum GN_ImagePacking {
+    GN_IMAGE_PACKING_UNKNOWN = -1,
+    GN_IMAGE_PACKING_SINGLE, // one channel
+    GN_IMAGE_PACKING_DUAL,   // two channels
+    GN_IMAGE_PACKING_RGB,
+    GN_IMAGE_PACKING_BGR,
+    GN_IMAGE_PACKING_RGBA,
+    GN_IMAGE_PACKING_ABGR,
+    GN_IMAGE_PACKING_MAX,
+    GN_IMAGE_PACKING_DEFAULT3 = GN_IMAGE_PACKING_RGB,
+    GN_IMAGE_PACKING_DEFAULT4 = GN_IMAGE_PACKING_RGBA
+};
+GN_C_ENUM_TYPEDEF(GN_ImagePacking)
+
+// Image file format names for gnExtractImageToFile / gnExtractImageToMemory (HAPI_RAW_FORMAT_NAME, ...)
+#define GN_RAW_FORMAT_NAME "GN_RAW"
+#define GN_PNG_FORMAT_NAME "PNG"
+#define GN_EXR_FORMAT_NAME "OpenEXR"
+
+struct GN_API GN_ImageInfo
+{
+    GN_StringHandle imageFileFormatNameSH; // file format of the baked image (PNG; OpenEXR for a float map)
+    int xRes;
+    int yRes;
+    GN_ImageDataFormat dataFormat;
+    GN_Bool interleaved; // RGBRGB... instead of RR...GG...BB... (RAW only)
+    GN_ImagePacking packing;
+    double gamma; // gamma already applied to the values (informational)
+};
+GN_C_STRUCT_TYPEDEF(GN_ImageInfo)
+
 // Parameter description (HAPI_ParmInfo). The panel layout is as in HAPI:
 //  - GN_PARMTYPE_FOLDERLIST — a folder set, size — the number of folders; its folders are GN_PARMTYPE_FOLDER (parentId —
 //    the set), a folder's size — the number of its parameters; the parentId of a folder's parameters is the folder, -1 —

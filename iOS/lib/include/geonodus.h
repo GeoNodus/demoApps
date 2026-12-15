@@ -68,6 +68,29 @@ GN_DECL gnComposeNodeCookResult(const GN_SessionId, GN_NodeId node_id, GN_Status
     int* buffer_length);
 GN_DECL gnGetComposedNodeCookResult(const GN_SessionId, char* string_value, int length);
 
+// Not in HAPI: the session console (an Output window of a client). The session keeps a log of messages: each line
+// written by printf / print of VEX (GN_CONSOLE_MESSAGE; at most 1000 printf calls per cook of a node, the rest are
+// counted in one warning) and the errors and warnings of every node cook (the same texts as
+// gnComposeNodeCookResult). There are no callbacks, as in HAPI: the client polls. It remembers the id of the last
+// message it has read (0 at first) and asks for the newer ones:
+//   int count = 0;
+//   gnGetConsoleMessageCount(session, last_id, &count);
+//   gnGetConsoleMessages(session, last_id, messages, 0, count);   // ordered by id
+//   gnGetConsoleMessageText(session, messages[i].id, buffer, messages[i].textLength);
+//   last_id = messages[count - 1].id;
+// The log is bounded (10000 messages, 4 MB of text): the oldest messages are evicted. With the environment variable
+// GEONODUS_CONSOLE_STDOUT=1 every message is also printed to stdout ("Error: ..." / "Warning: ..." prefixes).
+// The number of messages with an id greater than after_id
+GN_DECL gnGetConsoleMessageCount(const GN_SessionId, int after_id, int* count);
+// The messages with an id greater than after_id, from the start-th of them (0-based), length of them. start + length
+// must not exceed the count, otherwise GN_RESULT_INVALID_ARGUMENT
+GN_DECL gnGetConsoleMessages(const GN_SessionId, int after_id, GN_ConsoleMessage* messages, int start, int length);
+// The text of a message (truncated to length - 1 bytes). GN_RESULT_INVALID_ARGUMENT — no such message (evicted or
+// cleared)
+GN_DECL gnGetConsoleMessageText(const GN_SessionId, int message_id, char* string_value, int length);
+// Removes all messages; ids continue from where they were
+GN_DECL gnClearConsole(const GN_SessionId);
+
 // Not in HAPI: library memory diagnostics (MemoryTracker over scalable_malloc). allocated_total — bytes allocated
 // since the library was loaded (only grows: its increase over a cook shows whether the cook allocated memory), in_use —
 // bytes in use now. Either pointer may be nullptr
@@ -207,7 +230,7 @@ GN_DECL gnGetParmChoiceLists(const GN_SessionId, GN_NodeId node, GN_ParmChoiceIn
 // --- Animation: keyframes (HAPI_SetAnimCurve / HAPI_SetTransformAnimCurve; the rest is not in HAPI — HDK: CH_Key,
 // hou.Parm.setKeyframe / keyframes / deleteKeyframeAtFrame) -----------------------------------------------------------
 // A component of a numeric parameter (int, float, toggle, menu; not a string, a multiparm count or a button) can be
-// animated. parm_index — the component. A keyed component is time dependent: gnSetTime dirties it. An int component
+// animated (a multiparm count takes an expression only, see gnInsertMultiparmInstance). parm_index — the component. A keyed component is time dependent: gnSetTime dirties it. An int component
 // rounds the value of its keys (floor(v + 0.5), as in Houdini). gnSetParmIntValues / gnSetParmFloatValues on a keyed
 // component set a key at the current time (as hou.Parm.set): the key there gets the value, without a key a new
 // bezier() key with auto slopes is added; the current value is no change. gnSetParmExpression replaces the keys with
@@ -276,7 +299,13 @@ GN_DECL gnSetParmStringValue(const GN_SessionId, GN_NodeId node, const char* val
 // GN_PARMTYPE_MULTIPARMLIST parameter, instance_position — the instance number starting at
 // GN_ParmInfo::instanceStartOffset (usually 1, 0 for the Add SOP); inserting at instanceStartOffset + count appends.
 // The number of instances can also be set by writing the multiparm's int value (gnSetParmIntValues).
-// Instance parameters after the insert/remove position are renumbered, the ids of the parameters after them shift
+// Instance parameters after the insert/remove position are renumbered, the ids of the parameters after them shift.
+// Linked multiparm (a ramp referencing another ramp; Paste Relative References on a ramp): gnSetParmExpression on the
+// multiparm count (component 0) makes the number of instances follow the expression. If the expression is exactly
+// ch("path") to another multiparm, every instance component also gets ch() to the instance at the same place of that
+// multiparm (pos -> pos, value -> value, interp -> interp; a scalar goes to every component), and instances created
+// later as the count follows get these references too, so the ramp follows the source entirely. Inserting or removing
+// an instance, or writing another count, removes the count expression (the instance references stay).
 GN_DECL gnInsertMultiparmInstance(const GN_SessionId, GN_NodeId node, GN_ParmId parm_id, int instance_position);
 GN_DECL gnRemoveMultiparmInstance(const GN_SessionId, GN_NodeId node, GN_ParmId parm_id, int instance_position);
 
@@ -491,5 +520,32 @@ GN_DECL gnGetAssetStringBufLength(const GN_SessionId, GN_NodeId node_id, int* bu
 GN_DECL gnGetAssetString(const GN_SessionId, char* string_value, int length);
 GN_DECL gnLoadAssetString(const GN_SessionId, GN_NodeId parent_node_id, const char* json, GN_Bool cook_on_load,
     GN_NodeId* new_node_id);
+
+// Images (as HAPI_RenderTextureToImage, HAPI_GetImageInfo, HAPI_SetImageInfo, HAPI_GetImagePlanes,
+// HAPI_ExtractImageToFile / ToMemory, HAPI_GetImageMemoryBuffer). Only the Maps Baker SOP (maps_baker) renders images:
+// gnRenderTextureToImage cooks its inputs and bakes into memory of the node either the map of parm_id (a map toggle
+// such as bAO, its name parameter, or a sCustomAttribute# parameter) or, with parm_id = -1, all enabled maps. Every
+// map is a plane named as the map name parameter ("ao"; with Output UDIMs "ao.1001"); the planes have the same
+// resolution. The previous images of the node are released. A plane is released once it is extracted; the rest are
+// released by the next render or with the node. A bake error is GN_RESULT_FAILURE, its text is in
+// GN_STATUS_CALL_RESULT. Not a Maps Baker node — GN_RESULT_INVALID_ARGUMENT.
+GN_DECL gnRenderTextureToImage(const GN_SessionId, GN_NodeId node_id, GN_ParmId parm_id);
+// Image description; no images — GN_RESULT_FAILURE. gnSetImageInfo changes the output format of the extraction:
+// dataFormat (INT8, INT16 or FLOAT32), packing and interleaved; the resolution must stay the same
+GN_DECL gnGetImageInfo(const GN_SessionId, GN_NodeId node_id, GN_ImageInfo* image_info);
+GN_DECL gnSetImageInfo(const GN_SessionId, GN_NodeId node_id, const GN_ImageInfo* image_info);
+GN_DECL gnGetImagePlaneCount(const GN_SessionId, GN_NodeId node_id, int* image_plane_count);
+GN_DECL gnGetImagePlanes(const GN_SessionId, GN_NodeId node_id, GN_StringHandle* image_planes, int image_plane_count);
+// Writes a plane (image_planes — one plane name) to image_file_folder_path/image_file_name (UTF-8; empty name — the
+// plane name with the extension of the format); format: GN_PNG_FORMAT_NAME, GN_EXR_FORMAT_NAME, GN_RAW_FORMAT_NAME or
+// nullptr (PNG). The full path is returned as a string handle
+GN_DECL gnExtractImageToFile(const GN_SessionId, GN_NodeId node_id, const char* image_file_format_name,
+    const char* image_planes, const char* destination_folder_path, const char* destination_file_name,
+    int* destination_file_path);
+// Encodes a plane into a memory buffer of the session node; its size is returned, the bytes — gnGetImageMemoryBuffer
+// (the buffer is released after that call)
+GN_DECL gnExtractImageToMemory(const GN_SessionId, GN_NodeId node_id, const char* image_file_format_name,
+    const char* image_planes, int* buffer_size);
+GN_DECL gnGetImageMemoryBuffer(const GN_SessionId, GN_NodeId node_id, char* buffer, int length);
 
 #endif // GEONODUS_H

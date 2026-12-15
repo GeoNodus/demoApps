@@ -571,7 +571,7 @@ final class DemoViewController: UIViewController, MTKViewDelegate, UIGestureReco
     }
 
     private func updateTitle() {
-        var t = appTitle + (scene.isDemoEdition ? " (demo edition)" : "")
+        var t = appTitle + (scene.isDemoEdition ? " (demo edition)" : "") + " — " + GnScene.libraryVersion
         if let renderer { t += " — " + renderer.description }
         if !file.isEmpty {
             t += "\n" + (file as NSString).lastPathComponent

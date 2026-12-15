@@ -60,6 +60,9 @@ const DemoScene SCENES[] = {
         sceneHole},
     {"thicken", "A waving sheet with a breathing thickness, a thickened bowl and a swinging band of thick faces",
         sceneThicken},
+    // Metaballs
+    {"metaball", "A lava lamp of colored blobs, a rounded cube with an orbiting ball and a ring of merging drops",
+        sceneMetaball},
     // Copies and points
     {"scatter", "Points scattered over a torus, their count growing", sceneScatter},
     {"pointsfromvolume", "A turning torus filled with packed balls of changing spacing, cut open", scenePointsFromVolume},

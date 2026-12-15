@@ -121,6 +121,13 @@ final class GnScene {
     private(set) var isValid = false
     // The library is the demo edition (node limit, no graph saving)
     private(set) var isDemoEdition = false
+
+    // The library version reported by gnGetVersion: "GeoNodus 0.8.26"
+    static var libraryVersion: String {
+        var major: UInt32 = 0, minor: UInt32 = 0, build: UInt32 = 0
+        guard gnGetVersion(&major, &minor, &build) == GN_RESULT_SUCCESS else { return "GeoNodus" }
+        return "GeoNodus \(major).\(minor).\(build)"
+    }
     private(set) var isLoaded = false
 
     // The graph's timeline, in frames (as the Qt client's slider: frame = time · fps)

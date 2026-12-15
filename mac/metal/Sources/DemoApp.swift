@@ -549,7 +549,8 @@ final class DemoApp: NSObject, NSApplicationDelegate, NSWindowDelegate, MTKViewD
     }
 
     private func updateTitle() {
-        var t = title + (scene.isDemoEdition ? " (demo edition)" : "") + " — " + renderer.description
+        var t = title + (scene.isDemoEdition ? " (demo edition)" : "") + " — " + GnScene.libraryVersion + " — "
+            + renderer.description
         if !file.isEmpty {
             t += " — " + URL(fileURLWithPath: file).lastPathComponent
         } else if sceneIndex >= 0 {

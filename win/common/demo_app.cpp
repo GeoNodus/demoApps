@@ -610,10 +610,19 @@ void DemoApp::tick()
         m_scene.startCook(m_requested_frame);
 }
 
+// The library version reported by gnGetVersion: "GeoNodus 0.8.26"
+static std::wstring libraryVersion()
+{
+    unsigned int major = 0, minor = 0, build = 0;
+    if (gnGetVersion(&major, &minor, &build) != GN_RESULT_SUCCESS)
+        return L"GeoNodus";
+    return L"GeoNodus " + std::to_wstring(major) + L"." + std::to_wstring(minor) + L"." + std::to_wstring(build);
+}
+
 void DemoApp::updateTitle()
 {
-    std::wstring t = m_title + (m_scene.isDemoEdition() ? L" (demo edition)" : L"") + L" — "
-                     + m_renderer.description();
+    std::wstring t = m_title + (m_scene.isDemoEdition() ? L" (demo edition)" : L"") + L" — " + libraryVersion()
+                     + L" — " + m_renderer.description();
     if (!m_file.empty()) {
         const size_t slash = m_file.find_last_of(L"\\/");
         t += L" — " + (slash == std::wstring::npos ? m_file : m_file.substr(slash + 1));

@@ -85,6 +85,7 @@ void sceneSkin(SceneBuilder& b);
 void sceneSubdivide(SceneBuilder& b);
 void sceneHole(SceneBuilder& b);
 void sceneThicken(SceneBuilder& b);
+void sceneMetaball(SceneBuilder& b);
 
 // Copies and points — scenes_copy.cpp
 void sceneScatter(SceneBuilder& b);

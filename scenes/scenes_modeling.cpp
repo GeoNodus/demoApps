@@ -401,4 +401,63 @@ void sceneThicken(SceneBuilder& b)
     merge(b, geo, {slabPlaced, bowlPlaced, bandPlaced}).display();
 }
 
+
+// Metaball and Convert Meta: a metaball is a point (group "metaball") whose shape, weight and kernel are attributes,
+// so Merge and Copy to Points move metaballs like any points; Convert Meta polygonizes the summed field of all of them.
+// A lava lamp of colored blobs drifting up and down (point colors of the metaballs blend on the surface with the
+// weights of their fields), a rounded cube (superquadric) with a ball orbiting through it, and a ring of balls copied
+// onto a breathing circle that merge into a torus and split into drops again
+void sceneMetaball(SceneBuilder& b)
+{
+    Node geo = b.object("metaballs");
+
+    // Lava lamp: five blobs, each with its own color and phase
+    static const double kLava[5][3] = {
+        {1.0, 0.35, 0.1}, {1.0, 0.7, 0.15}, {0.95, 0.2, 0.35}, {1.0, 0.5, 0.05}, {0.85, 0.15, 0.6}};
+    Node lava = b.sop(geo, "merge", "lava");
+    for (int i = 0; i < 5; ++i) {
+        const double phase = i * 1.3;
+        const double rad = 1.5 + 0.12 * i;
+        const std::string tx = fmt("-5.5 + 0.6 * sin($T * 0.9 + %g)", phase);
+        const std::string ty = fmt("2.2 * sin($T * %g + %g)", 0.5 + 0.13 * i, phase);
+        const std::string tz = fmt("0.6 * cos($T * 0.7 + %g)", phase);
+        Node blob = b.sop(geo, "metaball", fmt("blob%d", i + 1).c_str())
+                        .set("rad", rad, rad, rad)
+                        .expr("t", {tx.c_str(), ty.c_str(), tz.c_str()});
+        lava.input(i, color(b, geo, blob, kLava[i][0], kLava[i][1], kLava[i][2], fmt("blob%d_color", i + 1).c_str()));
+    }
+
+    // A rounded cube (superquadric exponents < 1) turning, and a blue ball orbiting through it
+    Node cube = b.sop(geo, "metaball", "rounded_cube")
+                    .set("rad", 2.0, 2.0, 2.0)
+                    .set("expxy", 0.3)
+                    .set("expz", 0.3)
+                    .expr("r", {"$T * 20", "$T * 35", "0"});
+    Node cubeColor = color(b, geo, cube, 0.3, 0.85, 0.55, "cube_color");
+    Node orbit = b.sop(geo, "metaball", "orbiter")
+                     .set("kernel", "elendt")
+                     .set("rad", 1.3, 1.3, 1.3)
+                     .expr("t", {"1.6 * cos($T * 1.2)", "0.8 * sin($T * 2.4)", "1.6 * sin($T * 1.2)"});
+    Node orbitColor = color(b, geo, orbit, 0.25, 0.45, 1.0, "orbiter_color");
+
+    // A ring of balls on a breathing circle, colored by position (Color SOP, Bounding Box)
+    Node circle = b.sop(geo, "circle", "ring")
+                      .set("type", "poly")
+                      .set("divs", 9)
+                      .set("orient", "zx")
+                      .set("t", 5.5, 0, 0)
+                      .expr("rad", {"1.5 + 0.8 * sin($T * 1.1)", "1.5 + 0.8 * sin($T * 1.1)"})
+                      .expr("r", 1, "$T * 25");
+    Node ringColor = b.sop(geo, "color", "ring_color").input(0, circle).set("colortype", 1);
+    Node drop = b.sop(geo, "metaball", "drop").set("rad", 1.25, 1.25, 1.25);
+    Node drops = b.sop(geo, "copytopoints", "drops")
+                     .input(0, drop)
+                     .input(1, ringColor)
+                     .set("targetattribs", 1)
+                     .set("applyattribs1", "Cd");
+
+    Node all = merge(b, geo, {lava, cubeColor, orbitColor, drops}, "all_metaballs");
+    b.sop(geo, "convertmeta", "surface").input(0, all).set("s", 0.08, 0.08, 0.08).display();
+}
+
 } // namespace demo::scenes

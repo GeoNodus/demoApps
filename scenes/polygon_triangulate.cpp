@@ -4,6 +4,7 @@
 #include <cmath>
 #include <memory>
 #include <limits>
+#include <utility>
 
 namespace demo {
 
@@ -418,6 +419,150 @@ struct Scratch
     std::vector<Node*> queue;
 };
 
+// --- Self-intersecting faces ---------------------------------------------------------------------------------------
+// PolyBevel moves the bridges of a face to its holes apart, and the face may cross itself there (Houdini gives the same
+// face). Earcut then fills a hole. Here: a Delaunay triangulation of the vertices, the edges of the face restored in it by
+// flips, and only the triangles the face goes around in its own direction are kept. No new vertices.
+void triangulateByWinding(const std::vector<double>& xy, int n, double faceSign, std::vector<int>& out)
+{
+    struct Tri
+    {
+        int v[3];
+    };
+    std::vector<double> pts(xy.begin(), xy.begin() + static_cast<size_t>(n) * 2);
+    auto orient = [&](int a, int b, int c) {
+        return (pts[b * 2] - pts[a * 2]) * (pts[c * 2 + 1] - pts[a * 2 + 1])
+               - (pts[b * 2 + 1] - pts[a * 2 + 1]) * (pts[c * 2] - pts[a * 2]);
+    };
+    // Vertices at the same position — the first of them
+    std::vector<int> order(n), same(n);
+    for (int i = 0; i < n; ++i)
+        order[i] = i;
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
+        if (pts[a * 2] != pts[b * 2])
+            return pts[a * 2] < pts[b * 2];
+        return pts[a * 2 + 1] != pts[b * 2 + 1] ? pts[a * 2 + 1] < pts[b * 2 + 1] : a < b;
+    });
+    for (int k = 0; k < n; ++k) {
+        const int i = order[k], j = k > 0 ? order[k - 1] : i;
+        same[i] = k > 0 && pts[i * 2] == pts[j * 2] && pts[i * 2 + 1] == pts[j * 2 + 1] ? same[j] : i;
+    }
+
+    // Delaunay triangulation (Bowyer — Watson) inside a large triangle n, n + 1, n + 2
+    double lo[2] = {pts[0], pts[1]}, hi[2] = {pts[0], pts[1]};
+    for (int i = 0; i < n; ++i)
+        for (int k = 0; k < 2; ++k) {
+            lo[k] = std::min(lo[k], pts[i * 2 + k]);
+            hi[k] = std::max(hi[k], pts[i * 2 + k]);
+        }
+    const double cx = (lo[0] + hi[0]) / 2, cy = (lo[1] + hi[1]) / 2;
+    const double far = std::max(hi[0] - lo[0], hi[1] - lo[1]) * 50;
+    for (double c : {cx - 2 * far, cy - far, cx + 2 * far, cy - far, cx, cy + 2 * far})
+        pts.push_back(c);
+    std::vector<Tri> tris{{{n, n + 1, n + 2}}};
+    std::vector<std::pair<int, int>> rim;
+    for (int i : order) {
+        if (same[i] != i)
+            continue;
+        const double px = pts[i * 2], py = pts[i * 2 + 1];
+        rim.clear();
+        for (size_t t = 0; t < tris.size();) {
+            const Tri& q = tris[t];
+            double m[3][3];
+            for (int k = 0; k < 3; ++k) {
+                m[k][0] = pts[q.v[k] * 2] - px;
+                m[k][1] = pts[q.v[k] * 2 + 1] - py;
+                m[k][2] = m[k][0] * m[k][0] + m[k][1] * m[k][1];
+            }
+            const double inCircle = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+                                    - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                                    + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+            if (inCircle <= 0) {
+                ++t;
+                continue;
+            }
+            for (int k = 0; k < 3; ++k) {
+                const std::pair<int, int> back{q.v[(k + 1) % 3], q.v[k]};
+                const auto it = std::find(rim.begin(), rim.end(), back);
+                if (it != rim.end())
+                    rim.erase(it);
+                else
+                    rim.push_back({q.v[k], q.v[(k + 1) % 3]});
+            }
+            tris[t] = tris.back();
+            tris.pop_back();
+        }
+        for (const auto& [a, b] : rim)
+            tris.push_back({{a, b, i}});
+    }
+
+    // Edges of the face: the edges crossing them are flipped. Edges of the face crossing each other: the first one stays
+    auto hasEdge = [&](int a, int b) {
+        for (const Tri& t : tris)
+            for (int k = 0; k < 3; ++k)
+                if ((t.v[k] == a && t.v[(k + 1) % 3] == b) || (t.v[k] == b && t.v[(k + 1) % 3] == a))
+                    return true;
+        return false;
+    };
+    auto crosses = [&](int a, int b, int c, int d) {
+        return a != c && a != d && b != c && b != d && orient(a, b, c) * orient(a, b, d) < 0
+               && orient(c, d, a) * orient(c, d, b) < 0;
+    };
+    std::vector<std::pair<int, int>> fixed; // edges already restored
+    for (int i = 0; i < n; ++i) {
+        const int a = same[i], b = same[(i + 1) % n];
+        if (a == b)
+            continue;
+        for (int step = 0; step < 4 * n && !hasEdge(a, b); ++step) {
+            bool flipped = false;
+            for (size_t t = 0; t < tris.size() && !flipped; ++t)
+                for (int k = 0; k < 3 && !flipped; ++k) {
+                    const int c = tris[t].v[k], d = tris[t].v[(k + 1) % 3], p = tris[t].v[(k + 2) % 3];
+                    if (c > d || !crosses(a, b, c, d)
+                        || std::find(fixed.begin(), fixed.end(), std::make_pair(c, d)) != fixed.end())
+                        continue;
+                    for (size_t u = 0; u < tris.size() && !flipped; ++u)
+                        for (int l = 0; l < 3 && !flipped; ++l) {
+                            if (tris[u].v[l] != d || tris[u].v[(l + 1) % 3] != c)
+                                continue;
+                            const int q = tris[u].v[(l + 2) % 3];
+                            // Only a convex quad can be flipped
+                            if (!crosses(p, q, c, d) || (crosses(a, b, p, q) && (step + k) % 2))
+                                break;
+                            tris[t] = {{p, c, q}};
+                            tris[u] = {{q, d, p}};
+                            flipped = true;
+                        }
+                }
+            if (!flipped && step % 2)
+                break; // crosses an edge of the face
+        }
+        fixed.push_back({std::min(a, b), std::max(a, b)});
+    }
+
+    // Triangles inside the face
+    out.clear();
+    for (const Tri& t : tris) {
+        if (t.v[0] >= n || t.v[1] >= n || t.v[2] >= n || orient(t.v[0], t.v[1], t.v[2]) <= 0)
+            continue;
+        const double x = (pts[t.v[0] * 2] + pts[t.v[1] * 2] + pts[t.v[2] * 2]) / 3;
+        const double y = (pts[t.v[0] * 2 + 1] + pts[t.v[1] * 2 + 1] + pts[t.v[2] * 2 + 1]) / 3;
+        int winding = 0;
+        for (int i = 0; i < n; ++i) {
+            const int j = (i + 1) % n;
+            const double ay = pts[i * 2 + 1], by = pts[j * 2 + 1];
+            if ((ay <= y) == (by <= y))
+                continue;
+            const double side =
+                (pts[j * 2] - pts[i * 2]) * (y - ay) - (x - pts[i * 2]) * (by - ay);
+            if (by > ay ? side > 0 : side < 0)
+                winding += by > ay ? 1 : -1;
+        }
+        if (winding * faceSign > 0)
+            out.insert(out.end(), t.v, t.v + 3);
+    }
+}
+
 } // namespace
 
 void triangulatePolygon(const float* positions, int stride, int n, uint32_t base, std::vector<uint32_t>& tris)
@@ -582,6 +727,16 @@ void triangulatePolygon(const float* positions, int stride, int n, uint32_t base
     std::vector<int>& out = s.out;
     out.clear();
     Earcut(xy, s.pool, s.queue, out).run(loops, loopCount, outer);
+    // The triangles do not cover exactly the area of the face — it crosses itself (the limit: the fallback is quadratic)
+    double area = 0, covered = 0;
+    for (int v = 0; v < n; ++v) {
+        const int b = (v + 1) % n;
+        area += xy[v * 2] * xy[b * 2 + 1] - xy[b * 2] * xy[v * 2 + 1];
+    }
+    for (size_t k = 0; k + 2 < out.size(); k += 3)
+        covered += std::abs(cross2(out[k], out[k + 1], out[k + 2]));
+    if (std::abs(covered - std::abs(area)) > 1e-3 * std::abs(area) && n <= 2000)
+        triangulateByWinding(xy, n, area, out);
     // The winding of the face
     for (size_t k = 0; k + 2 < out.size(); k += 3) {
         int a = out[k], b = out[k + 1], c = out[k + 2];

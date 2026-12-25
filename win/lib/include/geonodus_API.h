@@ -431,6 +431,8 @@ GN_C_STRUCT_TYPEDEF(GN_ImageInfo)
 //    the root; childIndex — the index among the parent's children. The list order is depth-first (set, folder, its
 //    parameters, next folder, ...);
 //  - scriptType of a folder and a set — the folder kind (GN_PRM_SCRIPT_TYPE_GROUP — tabs, GROUPSIMPLE — a frame, ...);
+//  - scriptType of a multiparm (GN_PARMTYPE_MULTIPARMLIST): INT, as in HAPI; GN_PRM_SCRIPT_TYPE_GROUP — not from HAPI:
+//    show the instances as tabs (Houdini: TabbedMultiparmBlock, e.g. "ngrids" of the VDB SOP); RAMP_FLT / RAMP_RGB — a ramp;
 //  - joinNext — the next parameter is on the same row, labelNone — do not show the label;
 //  - a file path string — type GN_PARMTYPE_PATH_FILE / _GEO / _IMAGE / _DIR (scriptType FILE / GEOMETRY / IMAGE /
 //    DIRECTORY), the value is read and written as for GN_PARMTYPE_STRING (stringValuesIndex);
@@ -821,6 +823,81 @@ enum GN_StorageType {
     GN_STORAGETYPE_MAX
 };
 GN_C_ENUM_TYPEDEF(GN_StorageType)
+
+// VOLUMES ------------------------------------------------------------------------------------------------------------
+// A volume part (GN_PARTTYPE_VOLUME) is one volume primitive (VDB-like sparse grid); every volume is its own part.
+
+// HAPI_VolumeType. GeoNodus volumes are sparse (VDB-like): always GN_VOLUMETYPE_VDB
+enum GN_VolumeType { GN_VOLUMETYPE_INVALID = -1, GN_VOLUMETYPE_HOUDINI, GN_VOLUMETYPE_VDB, GN_VOLUMETYPE_MAX };
+GN_C_ENUM_TYPEDEF(GN_VolumeType)
+
+// HAPI_VolumeVisualType: how a viewport shows the volume (SDF / level set — ISO at iso 0, others — SMOKE)
+enum GN_VolumeVisualType {
+    GN_VOLUMEVISTYPE_INVALID = -1,
+    GN_VOLUMEVISTYPE_SMOKE,
+    GN_VOLUMEVISTYPE_RAINBOW,
+    GN_VOLUMEVISTYPE_ISO,
+    GN_VOLUMEVISTYPE_INVISIBLE,
+    GN_VOLUMEVISTYPE_HEIGHTFIELD,
+    GN_VOLUMEVISTYPE_MAX
+};
+GN_C_ENUM_TYPEDEF(GN_VolumeVisualType)
+
+// HAPI_VolumeClass is not in HAPI: the VDB grid class (gnGetVolumeClass)
+enum GN_VolumeClass {
+    GN_VOLUMECLASS_NONE = 0, // other data
+    GN_VOLUMECLASS_FOG, // fog volume (density)
+    GN_VOLUMECLASS_LEVELSET // signed distance field
+};
+GN_C_ENUM_TYPEDEF(GN_VolumeClass)
+
+// HAPI_VolumeInfo. Voxel indices span [min, min + length) — the bounding box of the active voxels. As in HAPI, the
+// transform maps the volume space, where voxel (i, j, k) is centered at (2i, 2j, 2k), to the space of the object:
+// position — the volume's translation (index (0, 0, 0)), scale — half the voxel size, rstOrder — SRT
+struct GN_API GN_VolumeInfo
+{
+    GN_StringHandle nameSH; // prim attribute "name" ("" if none)
+
+    GN_VolumeType type;
+
+    int xLength;
+    int yLength;
+    int zLength;
+    int minX;
+    int minY;
+    int minZ;
+
+    int tupleSize; // 1 for scalar volumes, 3 for vector volumes
+    GN_StorageType storage; // GN_STORAGETYPE_FLOAT
+    int tileSize; // 8: tiles are 8x8x8
+
+    GN_Transform transform;
+
+    GN_Bool hasTaper; // always false
+    float xTaper;
+    float yTaper;
+};
+GN_C_STRUCT_TYPEDEF(GN_VolumeInfo)
+
+// HAPI_VolumeTileInfo: an 8x8x8 tile, [(minX, minY, minZ), (minX + 8, minY + 8, minZ + 8)); tile corners are
+// multiples of 8
+struct GN_API GN_VolumeTileInfo
+{
+    int minX;
+    int minY;
+    int minZ;
+    GN_Bool isValid;
+};
+GN_C_STRUCT_TYPEDEF(GN_VolumeTileInfo)
+
+// HAPI_VolumeVisualInfo
+struct GN_API GN_VolumeVisualInfo
+{
+    GN_VolumeVisualType type;
+    float iso;
+    float density;
+};
+GN_C_STRUCT_TYPEDEF(GN_VolumeVisualInfo)
 
 struct GN_API GN_AttributeInfo
 {

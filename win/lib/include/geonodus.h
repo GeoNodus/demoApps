@@ -96,6 +96,13 @@ GN_DECL gnClearConsole(const GN_SessionId);
 // bytes in use now. Either pointer may be nullptr
 GN_DECL gnGetMemoryStats(GN_Int64* allocated_total, GN_Int64* in_use);
 
+// Not in HAPI: adds a folder (UTF-8 path) to the font search path of the Font SOP, for the whole process (like
+// HOUDINI_FONT_PATH). The library already searches the standard font folders of the OS and the folders listed in the
+// GEONODUS_FONT_PATH environment variable; an application adds the folders it knows (a Qt application —
+// QStandardPaths::FontsLocation). Folders are searched recursively; the font menu of Font nodes created afterwards
+// includes the new fonts
+GN_DECL gnAddFontSearchPath(const char* directory);
+
 GN_DECL gnGetStringBufLength(const GN_SessionId, GN_StringHandle string_handle, int* buffer_length);
 
 GN_DECL gnGetString(const GN_SessionId, GN_StringHandle string_handle, char* string_value, int length);
@@ -201,6 +208,40 @@ GN_DECL gnGetCurveOrders(const GN_SessionId, GN_NodeId node, GN_PartId part, int
 // number of CVs per curve); start and length are knot indices. NURBS and Bezier curves are unrolled B-splines: closed
 // ones repeat their first CVs at the end, the curve is evaluated on [knots[order − 1], knots[number of CVs]]
 GN_DECL gnGetCurveKnots(const GN_SessionId, GN_NodeId node, GN_PartId part, float* knots_array, int start, int length);
+
+// Volumes (HAPI: Volumes group). A volume part (GN_PARTTYPE_VOLUME) is one volume primitive; the part has one point
+// (the volume's position), one face and one vertex, and its attributes are those of that primitive.
+
+// HAPI_GetVolumeInfo: name, index bounding box of the active voxels, value type and the transform (see GN_VolumeInfo)
+GN_DECL gnGetVolumeInfo(const GN_SessionId, GN_NodeId node, GN_PartId part, GN_VolumeInfo* volume_info);
+
+// HAPI_GetFirstVolumeTile / HAPI_GetNextVolumeTile: iterate over the 8x8x8 tiles that hold voxel data (as HAPI with
+// VDB — leaf nodes), in the order of the VDB tree. Constant regions (the deep inside of an SDF, the inside of a fog
+// volume) are not iterated: read them with gnGetVolumeTileFloatData of any tile of the bounding box. After the last
+// tile, isValid is false. gnGetNextVolumeTile takes the current tile and replaces it with the next one
+GN_DECL gnGetFirstVolumeTile(const GN_SessionId, GN_NodeId node, GN_PartId part, GN_VolumeTileInfo* tile);
+GN_DECL gnGetNextVolumeTile(const GN_SessionId, GN_NodeId node, GN_PartId part, GN_VolumeTileInfo* tile);
+
+// HAPI_GetVolumeTileFloatData: the values of an 8x8x8 tile, x fastest (index x + 8 * y + 64 * z), tupleSize floats per
+// voxel; length — 512 * tupleSize. The tile can be any 8-aligned tile: voxels outside the index bounding box get
+// fill_value, voxels inside it — the volume's value (the background where nothing is stored)
+GN_DECL gnGetVolumeTileFloatData(const GN_SessionId, GN_NodeId node, GN_PartId part, float fill_value,
+    const GN_VolumeTileInfo* tile, float* values_array, int length);
+
+// HAPI_GetVolumeVoxelFloatData: the value of one voxel (value_count = tupleSize)
+GN_DECL gnGetVolumeVoxelFloatData(const GN_SessionId, GN_NodeId node, GN_PartId part, int x_index, int y_index,
+    int z_index, float* values_array, int value_count);
+
+// HAPI_GetVolumeBounds: the bounding box of the active voxels (their outer faces) in the space of the object, and its
+// center; any pointer can be null
+GN_DECL gnGetVolumeBounds(const GN_SessionId, GN_NodeId node, GN_PartId part, float* x_min, float* y_min, float* z_min,
+    float* x_max, float* y_max, float* z_max, float* x_center, float* y_center, float* z_center);
+
+// HAPI_GetVolumeVisualInfo: SDF — GN_VOLUMEVISTYPE_ISO (iso 0), other volumes — GN_VOLUMEVISTYPE_SMOKE; density 1
+GN_DECL gnGetVolumeVisualInfo(const GN_SessionId, GN_NodeId node, GN_PartId part, GN_VolumeVisualInfo* visual_info);
+
+// Not in HAPI: the grid class of the volume (SDF, fog or other)
+GN_DECL gnGetVolumeClass(const GN_SessionId, GN_NodeId node, GN_PartId part, GN_VolumeClass* volume_class);
 
 // Node parameters (HDK: ParmList/NodeParms, declared by the node through a Template in its constructor).
 // start — for gnGetParameters the parameter index; for gnGetParm*Values the index in the HAPI-style flat array of
